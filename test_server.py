@@ -58,23 +58,22 @@ from arcgis_pro_mcp.utils import (
 )
 from arcgis_pro_mcp.models import (
     BasemapName,
-    BufferAnalysisRequest,
-    CreateFeatureClassRequest,
     GeometryType,
-    QueryFeaturesRequest,
-    SetLayerSymbologyRequest,
     SymbologyRendererType,
 )
-from arcgis_pro_mcp.services import (
-    AnalysisService,
-    CartographyService,
-    DataManagementService,
-    GeoprocessingService,
-    ProjectService,
-    RasterService,
-    ScriptingService,
-    SystemService,
-)
+from arcgis_pro_mcp.resources import get_rules_resource, get_skills_resource
+from arcgis_pro_mcp.tools.analysis import AnalysisService
+from arcgis_pro_mcp.tools.analysis.schemas import QueryFeaturesRequest
+from arcgis_pro_mcp.tools.cartography import CartographyService
+from arcgis_pro_mcp.tools.cartography.schemas import SetLayerSymbologyRequest
+from arcgis_pro_mcp.tools.data_management import DataManagementService
+from arcgis_pro_mcp.tools.data_management.schemas import CreateFeatureClassRequest
+from arcgis_pro_mcp.tools.geoprocessing import GeoprocessingService
+from arcgis_pro_mcp.tools.geoprocessing.schemas import BufferAnalysisRequest
+from arcgis_pro_mcp.tools.projects import ProjectService
+from arcgis_pro_mcp.tools.raster import RasterService
+from arcgis_pro_mcp.tools.scripting import ScriptingService
+from arcgis_pro_mcp.tools.system import SystemService
 
 
 class TestArcGISProMCP(unittest.TestCase):
@@ -134,6 +133,22 @@ class TestArcGISProMCP(unittest.TestCase):
         self.assertIn("arcgis://system/info", resource_uris)
         self.assertIn("arcgis://system/toolboxes", resource_uris)
         self.assertIn("arcgis://system/environments", resource_uris)
+        self.assertIn("arcgis://docs/rules", resource_uris)
+        self.assertIn("arcgis://docs/skills", resource_uris)
+
+        # ToolAnnotations
+        tools_by_name = {t.name: t for t in tools}
+        self.assertIsNotNone(tools_by_name["inspect_project"].annotations)
+        self.assertTrue(tools_by_name["inspect_project"].annotations.read_only_hint)
+        self.assertFalse(tools_by_name["inspect_project"].annotations.destructive_hint)
+        self.assertIsNotNone(tools_by_name["delete_dataset"].annotations)
+        self.assertTrue(tools_by_name["delete_dataset"].annotations.destructive_hint)
+
+        # Universal docs resources content
+        rules_text = get_rules_resource()
+        skills_text = get_skills_resource()
+        self.assertIn("ArcGIS Pro MCP Server Rules", rules_text)
+        self.assertIn("ArcGIS Pro MCP Server Skills", skills_text)
 
         # Prompts
         self.assertIn("gis_spatial_analyst", prompt_names)

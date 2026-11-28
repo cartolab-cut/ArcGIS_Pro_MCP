@@ -31,3 +31,9 @@ dependencies = [
 
 [project.scripts]
 arcgis-pro-mcp = "arcgis_pro_mcp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["arcgis_pro_mcp*"]
+
+[tool.setuptools.data-files]
+"share/arcgis_pro_mcp" = ["RULES.md", "SKILLS.md"]
