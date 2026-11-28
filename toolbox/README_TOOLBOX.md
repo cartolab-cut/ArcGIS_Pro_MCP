@@ -8,10 +8,9 @@ The **MCP Live Sync Toolbox** enables instant, zero-restart synchronization betw
 
 When ArcGIS Pro is running with a project open, it places an exclusive OS-level file lock on `<ProjectName>.aprx`. When external tools (like the MCP Server running in Python) attempt to modify `.aprx` directly, ArcGIS Pro prevents direct overwriting to preserve project integrity.
 
-The MCP Server automatically handles this by:
-1. Exporting updated projects to `<ProjectName>_updated.aprx`.
-2. Emitting `active_basemap_state.json` containing basemap configuration, coordinate systems, and parameters.
-3. Exporting `Active_Basemap.lyrx` or styled layer files.
+The MCP Server supports this workflow by:
+1. Emitting `active_basemap_state.json` containing basemap configuration, coordinate systems, and parameters.
+2. Exporting `Active_Basemap.lyrx` (when `export_lyrx=True`) or styled `.lyrx` layer files.
 
 The **`MCP_Sync.pyt`** toolbox completes the cycle from **inside** ArcGIS Pro, using `arcpy.mp.ArcGISProject("CURRENT")` to update the active map display **in real-time without restarting ArcGIS Pro**.
 
@@ -55,7 +54,7 @@ The **`MCP_Sync.pyt`** toolbox completes the cycle from **inside** ArcGIS Pro, u
 2. Open your project (`.aprx`).
 3. In the **Catalog Pane** (View -> Catalog Pane):
    - Right-click **Toolboxes** -> **Add Toolbox**.
-   - Navigate to `c:\Pavlos_project's\ArcGIS_Pro_MCP\toolbox\MCP_Sync.pyt` and click **OK**.
+   - Navigate to `C:\path\to\ArcGIS_Pro_MCP\toolbox\MCP_Sync.pyt` and click **OK**.
 4. Double-click **Sync Basemap and Coordinate System** or **Sync All MCP Changes** and click **Run**.
 
 ---
@@ -77,7 +76,7 @@ The toolbox can also be invoked programmatically via ArcPy:
 import arcpy
 
 # Import the custom Python toolbox
-arcpy.ImportToolbox(r"c:\Pavlos_project's\ArcGIS_Pro_MCP\toolbox\MCP_Sync.pyt")
+arcpy.ImportToolbox(r"C:\path\to\ArcGIS_Pro_MCP\toolbox\MCP_Sync.pyt")
 
 # Execute sync tool on a project
 arcpy.mcpsync.SyncBasemapAndCRS(

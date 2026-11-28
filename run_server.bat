@@ -3,6 +3,7 @@ setlocal
 
 :: Determine script directory
 set "SCRIPT_DIR=%~dp0"
+if not defined PYTHONIOENCODING set "PYTHONIOENCODING=utf-8"
 
 :: 1. Check default ArcGIS Pro Python environment
 set "PRO_PYTHON=C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe"
