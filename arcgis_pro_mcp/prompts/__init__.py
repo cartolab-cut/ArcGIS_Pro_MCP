@@ -46,7 +46,7 @@ When styling layers and designing maps:
 5. For quantitative data, use 'GraduatedColorsRenderer' with statistical methods like 'NaturalBreaks' (Jenks) or 'Quantile'.
 6. Ensure labeling is readable and properly positioned using `set_layer_labels` with clear Arcade expressions (`$feature.FieldName`).
 7. When exporting maps via `export_map`, ensure the layout map frame is framed at the correct extent and appropriate DPI (300 DPI for print, 96-150 DPI for web).
-8. When modifying active projects locked by an open ArcGIS Pro GUI session, stage modifications into `ai_live_action.py` using `arcpy.mp.ArcGISProject("CURRENT")` and trigger `AI_Live_Sync.pyt` ('Run AI Live Task') so changes render immediately in the active map view without restarts or file conflicts.
+8. When modifying an `.aprx` project that is open in ArcGIS Pro 3.8, operations execute live inside the active GUI session via the **ArcGIS Pro MCP Live Bridge Add-in** (`%LOCALAPPDATA%\\ArcGISProMCP\\bridge.json`). Handle explicit bridge errors cleanly without duplicating project files: `BRIDGE_NOT_RUNNING` (ask the user to click **Connect** in the MCP Live Bridge Dockpane), `BRIDGE_PAUSED` (bridge is paused by the user), `BRIDGE_BUSY` (another command is running), `PROJECT_MISMATCH` (open project differs from `project_path`), `CANCELLED`, `TIMEOUT`, and `EXECUTION_ERROR`.
 """
 
 

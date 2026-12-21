@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 import io
+import re
 import sys
 import traceback
 from typing import Any, Dict, List, Optional
 import arcpy
 
 from ... import config
+from ...bridge_client import default_bridge_client
 from ...utils import capture_arcpy_messages
+
+_CURRENT_APRX_PATTERN = re.compile(
+    r"""ArcGISProject\s*\(\s*["']CURRENT["']\s*\)""",
+    re.IGNORECASE,
+)
+
+
+def _targets_current_pro(code: str, target_active_pro: bool) -> bool:
+    if target_active_pro:
+        return True
+    return bool(_CURRENT_APRX_PATTERN.search(code or ""))
 
 
 class ScriptingService:
@@ -18,6 +31,7 @@ class ScriptingService:
     def execute_arcpy_code(
         code: str,
         return_variables: Optional[List[str]] = None,
+        target_active_pro: bool = False,
     ) -> Dict[str, Any]:
         """Executes a block of arbitrary Python/ArcPy script code and captures stdout, stderr, and variables."""
         if not getattr(config, "ENABLE_ARCPY_EXEC", True):
@@ -25,6 +39,18 @@ class ScriptingService:
                 "success": False,
                 "error": "Execution of dynamic ArcPy code is disabled by configuration (ENABLE_ARCPY_EXEC=False).",
             }
+
+        if _targets_current_pro(code, target_active_pro):
+            return default_bridge_client.execute(
+                tool_name="execute_arcpy_code",
+                module="scripting",
+                args={
+                    "code": code,
+                    "return_variables": return_variables,
+                },
+                project_path=None,
+                command_type="gp_python",
+            )
 
         stdout_capture = io.StringIO()
         stderr_capture = io.StringIO()

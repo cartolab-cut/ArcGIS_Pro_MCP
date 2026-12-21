@@ -5,7 +5,6 @@ Verifies:
 - Live ArcPy geoprocessing workflows (GDB, Feature Class, Cursors, Buffer, Query).
 - Cartography & Symbology module (Simple, UniqueValue, GraduatedColors renderers, Labeling, .lyrx export/apply).
 - Clean Architecture Service Layer and Pydantic v2 schemas/validation.
-- ArcGIS Pro Python Toolbox (MCP_Sync.pyt) live synchronization tools.
 """
 
 from __future__ import annotations
@@ -16,10 +15,15 @@ import os
 from pathlib import Path
 import shutil
 import stat
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import arcpy
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
 
 from arcgis_pro_mcp import config
 from arcgis_pro_mcp.server import create_server
@@ -458,70 +462,6 @@ inserted_count = int(arcpy.management.GetCount(r"{fc_full_path}")[0])
         self.assertIn("version", sys_res)
         print("[PASS] Pydantic v2 schemas and Clean Architecture service layer verified.")
 
-    def test_06_mcp_sync_toolbox(self):
-        """Verifies importing and executing the ArcGIS Pro Python Toolbox (MCP_Sync.pyt)."""
-        toolbox_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "toolbox", "MCP_Sync.pyt"))
-        self.assertTrue(os.path.exists(toolbox_path), f"Toolbox not found at: {toolbox_path}")
-
-        # 1. Import toolbox into ArcPy
-        tb = arcpy.ImportToolbox(toolbox_path)
-        self.assertIsNotNone(tb)
-        self.assertTrue(hasattr(arcpy, "mcpsync"))
-
-        tools = [fn for fn in dir(arcpy.mcpsync) if not fn.startswith("_")]
-        self.assertIn("SyncBasemapAndCRS", tools)
-        self.assertIn("ApplyLyrxToActiveMap", tools)
-        self.assertIn("SyncAllFromMCP", tools)
-        print(f"[PASS] Successfully imported MCP_Sync.pyt with tools: {tools}")
-
-        # 2. Write a mock active_basemap_state.json with EPSG:4326 and run SyncBasemapAndCRS
-        state_file = os.path.join(self.temp_dir, "active_basemap_state.json")
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump({
-                "basemap_name": "Topographic",
-                "is_custom": False,
-                "map_name": "Map",
-                "spatial_reference": {
-                    "factory_code": 4326,
-                    "name": "GCS_WGS_1984",
-                },
-            }, f, indent=2)
-
-        # Execute tool via ArcPy alias
-        arcpy.mcpsync.SyncBasemapAndCRS(
-            state_file=state_file,
-            target_map_name="Map",
-            project_path=self.test_aprx_path,
-        )
-
-        # Verify changes were saved to the APRX on disk
-        aprx_check = arcpy.mp.ArcGISProject(self.test_aprx_path)
-        map_check = aprx_check.listMaps()[0]
-        self.assertEqual(map_check.spatialReference.factoryCode, 4326)
-        print("[PASS] Verified SyncBasemapAndCRS saved EPSG:4326 to disk project.")
-
-        # 3. Test ApplyLyrxToActiveMap
-        lyrx_path = os.path.join(self.temp_dir, "Exported_SamplePoints.lyrx")
-        arcpy.mcpsync.ApplyLyrxToActiveMap(
-            lyrx_file=lyrx_path,
-            target_map_name="Map",
-            as_basemap=False,
-            project_path=self.test_aprx_path,
-        )
-        aprx_check2 = arcpy.mp.ArcGISProject(self.test_aprx_path)
-        layer_names = [l.name for l in aprx_check2.listMaps()[0].listLayers()]
-        self.assertIn("SamplePoints", layer_names)
-        print(f"[PASS] Verified ApplyLyrxToActiveMap added layer to map: {layer_names}")
-
-        # 4. Test SyncAllFromMCP
-        arcpy.mcpsync.SyncAllFromMCP(
-            project_path=self.test_aprx_path,
-            target_map_name="Map",
-            state_file=state_file,
-            lyrx_file=lyrx_path,
-        )
-        print("[PASS] Verified SyncAllFromMCP executed successfully with both state JSON and .lyrx.")
-
     def test_07_core_utilities_and_guards(self):
         """Verifies extension_scope, WCAG 2.1 contrast, sanitize_path, memory workspace, and execution guard."""
         # 1. Extension scope
@@ -595,129 +535,80 @@ inserted_count = int(arcpy.management.GetCount(r"{fc_full_path}")[0])
         print("[PASS] Verified execute_arcpy_code security guard when ENABLE_ARCPY_EXEC=False.")
 
     def test_08_no_project_duplication_on_lock(self):
-        """Verifies that locked projects do NOT generate duplicate _updated.aprx files.
+        """Verifies that locked projects do NOT generate duplicate _updated.aprx or ai_live_action.py files.
 
-        Instead, changes are staged to ai_live_action.py directing to Run AI Live Task.
+        Instead, an explicit BRIDGE_NOT_RUNNING error is returned when no Live Bridge Add-in is connected.
         """
         project_dir = os.path.dirname(os.path.abspath(self.test_aprx_path))
         forbidden_copy = os.path.join(project_dir, f"{Path(self.test_aprx_path).stem}_updated.aprx")
         if os.path.exists(forbidden_copy):
             os.remove(forbidden_copy)
 
-        staged_script = os.path.join(project_dir, "ai_live_action.py")
-        if os.path.exists(staged_script):
-            os.remove(staged_script)
+        forbidden_stage = os.path.join(project_dir, "ai_live_action.py")
+        if os.path.exists(forbidden_stage):
+            os.remove(forbidden_stage)
 
-        # Simulate aprx.save() raising OSError when locked by ArcGIS Pro desktop
-        with patch.object(arcpy.mp.ArcGISProject, "save", side_effect=OSError("The process cannot access the file because it is being used by another process")):
-            res = set_basemap(
-                project_path=self.test_aprx_path,
-                basemap_name="Topographic",
-            )
-            self.assertFalse(res.get("success"))
-            self.assertIn("open and locked", res.get("error", ""))
-            self.assertIn("ai_live_action.py", res.get("error", ""))
-            self.assertIn("Run AI Live Task", res.get("error", ""))
+        # Ensure no bridge.json is active during this headless lock simulation
+        missing_bridge_file = os.path.join(self.temp_dir, "no_bridge.json")
+        with patch.dict(os.environ, {"ARCGIS_PRO_MCP_BRIDGE_FILE": missing_bridge_file}):
+            # Simulate aprx.save() raising OSError when locked by ArcGIS Pro desktop
+            with patch.object(arcpy.mp.ArcGISProject, "save", side_effect=OSError("The process cannot access the file because it is being used by another process")):
+                res = set_basemap(
+                    project_path=self.test_aprx_path,
+                    basemap_name="Topographic",
+                )
+                self.assertFalse(res.get("success"))
+                self.assertEqual(res.get("error_code"), "BRIDGE_NOT_RUNNING")
+                self.assertNotIn("ai_live_action.py", res.get("error", ""))
 
-        # Verify no _updated.aprx was created on disk
+            # Verify symbology lock also returns BRIDGE_NOT_RUNNING without staging
+            with patch.object(arcpy.mp.ArcGISProject, "save", side_effect=OSError("locked")):
+                sym_lock_res = set_layer_symbology(
+                    project_path=self.test_aprx_path,
+                    map_name="Map",
+                    layer_name="SamplePoints",
+                    renderer_type="GraduatedColorsRenderer",
+                    field_name="Value",
+                    break_count=3,
+                    classification_method="Quantile",
+                    color_ramp_name="Viridis",
+                )
+                self.assertFalse(sym_lock_res.get("success"))
+                self.assertEqual(sym_lock_res.get("error_code"), "BRIDGE_NOT_RUNNING")
+
+            # Verify label lock also returns BRIDGE_NOT_RUNNING without staging
+            with patch.object(arcpy.mp.ArcGISProject, "save", side_effect=OSError("locked")):
+                lbl_lock_res = set_layer_labels(
+                    project_path=self.test_aprx_path,
+                    map_name="Map",
+                    layer_name="SamplePoints",
+                    enable_labels=True,
+                    expression="$feature.PointName",
+                    font_size=12.0,
+                    font_color="#FF0000",
+                    sql_query="Value > 0",
+                )
+                self.assertFalse(lbl_lock_res.get("success"))
+                self.assertEqual(lbl_lock_res.get("error_code"), "BRIDGE_NOT_RUNNING")
+
+        # Verify no _updated.aprx and no ai_live_action.py were created on disk
         self.assertFalse(os.path.exists(forbidden_copy), f"Forbidden file was created: {forbidden_copy}")
-        # Verify ai_live_action.py was staged
-        self.assertTrue(os.path.exists(staged_script), f"Staged action script was not created: {staged_script}")
+        self.assertFalse(os.path.exists(forbidden_stage), f"Forbidden legacy staging file was created: {forbidden_stage}")
+        print("[PASS] Verified locked .aprx returns BRIDGE_NOT_RUNNING with no _updated.aprx or ai_live_action.py.")
 
-        # Verify symbology parameters (color ramp, classification method) are preserved in staged action
-        with patch.object(arcpy.mp.ArcGISProject, "save", side_effect=OSError("locked")):
-            sym_lock_res = set_layer_symbology(
-                project_path=self.test_aprx_path,
-                map_name="Map",
-                layer_name="SamplePoints",
-                renderer_type="GraduatedColorsRenderer",
-                field_name="Value",
-                break_count=3,
-                classification_method="Quantile",
-                color_ramp_name="Viridis",
-            )
-            self.assertFalse(sym_lock_res.get("success"))
-        with open(staged_script, "r", encoding="utf-8") as f:
-            sym_staged = f.read()
-        self.assertIn("classificationMethod", sym_staged)
-        self.assertIn("listColorRamps", sym_staged)
+    def test_09_bundled_bridge_toolbox(self):
+        """Verifies importing the bundled add-in GP Python toolbox (ArcGISProMCPBridge.pyt)."""
+        toolbox_path = os.path.abspath(
+            os.path.join(REPO_ROOT, "addin", "Install", "Toolbox", "ArcGISProMCPBridge.pyt")
+        )
+        self.assertTrue(os.path.exists(toolbox_path), f"ArcGISProMCPBridge.pyt not found at: {toolbox_path}")
 
-        # Verify label parameters (expression, font size, font color, SQL) are preserved in staged action
-        with patch.object(arcpy.mp.ArcGISProject, "save", side_effect=OSError("locked")):
-            lbl_lock_res = set_layer_labels(
-                project_path=self.test_aprx_path,
-                map_name="Map",
-                layer_name="SamplePoints",
-                enable_labels=True,
-                expression="$feature.PointName",
-                font_size=12.0,
-                font_color="#FF0000",
-                sql_query="Value > 0",
-            )
-            self.assertFalse(lbl_lock_res.get("success"))
-        with open(staged_script, "r", encoding="utf-8") as f:
-            lbl_staged = f.read()
-        self.assertIn("SQLQuery", lbl_staged)
-        self.assertIn("textSymbol", lbl_staged)
-
-        print("[PASS] Verified no duplicate _updated.aprx created on file lock; full symbology & labels staged to ai_live_action.py.")
-
-    def test_09_ai_live_sync_toolbox(self):
-        """Verifies importing and executing AI_Live_Sync.pyt ('Run AI Live Task')."""
-        toolbox_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "toolbox", "AI_Live_Sync.pyt"))
-        self.assertTrue(os.path.exists(toolbox_path), f"AI_Live_Sync.pyt not found at: {toolbox_path}")
-
-        # 1. Import toolbox into ArcPy
         tb = arcpy.ImportToolbox(toolbox_path)
         self.assertIsNotNone(tb)
-        self.assertTrue(hasattr(arcpy, "ailivesync"))
-
-        tools = [fn for fn in dir(arcpy.ailivesync) if not fn.startswith("_")]
-        self.assertIn("RunAILiveTask", tools)
-        print(f"[PASS] Successfully imported AI_Live_Sync.pyt with tools: {tools}")
-
-        # 2. Stage a live action that modifies project map spatial reference to EPSG:3857
-        project_dir = os.path.dirname(os.path.abspath(self.test_aprx_path))
-        staged_script = os.path.join(project_dir, "ai_live_action.py")
-        from arcgis_pro_mcp.utils import stage_ai_live_action
-        stage_ai_live_action(
-            self.test_aprx_path,
-            [
-                "m = aprx.listMaps()[0]",
-                "m.spatialReference = arcpy.SpatialReference(3857)",
-            ],
-        )
-        self.assertTrue(os.path.exists(staged_script))
-
-        # 3. Execute RunAILiveTask
-        arcpy.ailivesync.RunAILiveTask(
-            action_script=staged_script,
-            project_path=self.test_aprx_path,
-        )
-
-        # 4. Verify project on disk reflects the update
-        aprx_check = arcpy.mp.ArcGISProject(self.test_aprx_path)
-        map_check = aprx_check.listMaps()[0]
-        self.assertEqual(map_check.spatialReference.factoryCode, 3857)
-
-        # 5. Verify single execution (no double invocation)
-        counter_file = os.path.join(self.temp_dir, "run_counter.txt")
-        if os.path.exists(counter_file):
-            os.remove(counter_file)
-        stage_ai_live_action(
-            self.test_aprx_path,
-            [
-                f"with open({repr(counter_file)}, 'a') as f: f.write('executed\\n')",
-            ],
-        )
-        arcpy.ailivesync.RunAILiveTask(
-            action_script=staged_script,
-            project_path=self.test_aprx_path,
-        )
-        with open(counter_file, "r") as f:
-            runs = [r for r in f.read().splitlines() if r.strip()]
-        self.assertEqual(len(runs), 1, f"Expected staged task to execute exactly once, but executed {len(runs)} times.")
-        print("[PASS] Verified RunAILiveTask executed staged ai_live_action.py exactly once without duplicate invocation.")
+        self.assertTrue(hasattr(arcpy, "arcgispromcpbridge"))
+        tools = [fn for fn in dir(arcpy.arcgispromcpbridge) if not fn.startswith("_")]
+        self.assertIn("ExecuteBridgeCommand", tools)
+        print(f"[PASS] Successfully imported bundled ArcGISProMCPBridge.pyt with tools: {tools}")
 
     def test_10_raster_analysis_and_extension_scope(self):
         """Verifies raster analysis tools and extension checkout/checkin lifecycle."""
@@ -780,6 +671,105 @@ inserted_count = int(arcpy.management.GetCount(r"{fc_full_path}")[0])
         ddd_stat = arcpy.CheckExtension("3D")
         self.assertIn(ddd_stat, ("Available", "Unavailable"))
         print("[PASS] Verified Spatial and 3D Analyst licenses checked in after all raster operations.")
+
+    def test_11_mcp_protocol_alignment(self):
+        """Verifies MCP protocol alignment: openWorldHint, outputSchema, isError, and tools/list budget."""
+        import asyncio
+        import json
+
+        from arcgis_pro_mcp.server import create_server
+
+        server = create_server()
+        open_world_true = {"set_basemap", "run_geoprocessing_tool", "execute_arcpy_code"}
+        typed_output_tools = {
+            "inspect_project",
+            "list_map_layers",
+            "list_gdb_contents",
+            "describe_dataset",
+            "query_features",
+            "describe_raster",
+            "get_arcgis_system_info",
+        }
+
+        async def _verify():
+            tools = await server.list_tools()
+            self.assertEqual(len(tools), 39)
+
+            by_name = {t.name: t for t in tools}
+            for name, tool in by_name.items():
+                self.assertIsNotNone(tool.annotations, f"Missing annotations on {name}")
+                self.assertIsNotNone(
+                    tool.annotations.open_world_hint,
+                    f"open_world_hint not set on {name}",
+                )
+                expected_open = name in open_world_true
+                self.assertEqual(
+                    tool.annotations.open_world_hint,
+                    expected_open,
+                    f"Unexpected open_world_hint on {name}",
+                )
+
+                if name not in typed_output_tools:
+                    self.assertIsNone(
+                        tool.output_schema,
+                        f"Untyped tool {name} unexpectedly emitted generic outputSchema",
+                    )
+
+                props = (tool.input_schema or {}).get("properties", {})
+                for prop_name, prop_schema in props.items():
+                    self.assertTrue(
+                        bool(prop_schema.get("description", "").strip()),
+                        f"Missing parameter description on {name}.{prop_name}",
+                    )
+
+            for name in typed_output_tools:
+                schema = by_name[name].output_schema
+                self.assertIsNotNone(schema, f"Missing output_schema on {name}")
+                self.assertTrue(schema.get("properties"), f"Empty properties on {name}")
+                self.assertNotEqual(
+                    schema.get("additionalProperties"),
+                    True,
+                    f"Generic additionalProperties: true on {name}",
+                )
+
+            # Verify request_model constraints propagate to MCP inputSchema
+            qf_limit = by_name["query_features"].input_schema["properties"]["limit"]
+            self.assertEqual(qf_limit.get("minimum"), 1)
+            self.assertEqual(qf_limit.get("maximum"), 1000)
+
+            sym_schema = by_name["set_layer_symbology"].input_schema
+            sym_defs = sym_schema.get("$defs", {})
+            renderer_ref = sym_schema["properties"]["renderer_type"].get("$ref", "")
+            self.assertTrue(renderer_ref.startswith("#/$defs/"))
+            renderer_def_name = renderer_ref.split("/")[-1]
+            self.assertIn("SimpleRenderer", sym_defs[renderer_def_name].get("enum", []))
+
+            # Live structured_content check on get_arcgis_system_info
+            sys_call = await server.call_tool("get_arcgis_system_info", {})
+            self.assertFalse(sys_call.is_error)
+            self.assertIsInstance(sys_call.structured_content, dict)
+            self.assertTrue(sys_call.structured_content.get("success"))
+
+            # Failing tool call returns is_error=True without raw traceback leakage
+            err_call = await server.call_tool(
+                "describe_dataset", {"dataset_path": "C:/does_not_exist_12345.gdb/no_fc"}
+            )
+            self.assertTrue(err_call.is_error)
+            self.assertIsNone(err_call.structured_content)
+            err_text = err_call.content[0].text
+            self.assertNotIn("Traceback (most recent call last)", err_text)
+
+            # tools/list byte budget check (baseline: 49,644 bytes)
+            raw = json.dumps([t.model_dump(by_alias=True, exclude_none=True) for t in tools])
+            byte_len = len(raw.encode("utf-8"))
+            self.assertLessEqual(
+                byte_len,
+                52_000,
+                f"tools/list payload ({byte_len} bytes) exceeded 52,000-byte budget",
+            )
+            print(f"[PASS] MCP protocol alignment verified (39 tools, tools/list={byte_len} bytes).")
+
+        asyncio.run(_verify())
 
 
 if __name__ == "__main__":

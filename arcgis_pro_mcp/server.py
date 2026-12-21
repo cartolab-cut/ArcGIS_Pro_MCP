@@ -13,7 +13,17 @@ def create_server() -> MCPServer:
     """Create and configure the ArcGIS Pro MCP Server with all tools, resources, and prompts."""
     server = MCPServer(
         name="ArcGIS_Pro_MCP",
-        instructions="ArcGIS Pro Model Context Protocol Server providing ArcPy geoprocessing, project inspection, raster analysis, cartography, and data management capabilities.",
+        instructions=(
+            "ArcGIS Pro MCP Server for GIS project inspection, geoprocessing, data management, "
+            "cartography, raster analysis, and scripting. "
+            "Live Bridge: when an .aprx is open in ArcGIS Pro, project/layer mutations route through "
+            "the Live Bridge add-in; on BRIDGE_NOT_RUNNING, BRIDGE_PAUSED, PROJECT_MISMATCH, BRIDGE_BUSY, "
+            "UNAUTHORIZED, CANCELLED, or TIMEOUT errors, follow the returned error message or ask the user "
+            "to check the ArcGIS Pro add-in state. "
+            "Use memory/ for temporary intermediate outputs, rely on automatic Spatial/3D Analyst checkout "
+            "for surface raster tools, and respect ARCGIS_BASE_DIR / ENABLE_ARCPY_EXEC environment guards. "
+            "Read resource arcgis://docs/rules for full operational rules."
+        ),
     )
     register_all_tools(server)
     register_all_resources(server)

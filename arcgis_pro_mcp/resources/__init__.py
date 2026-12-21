@@ -5,7 +5,7 @@ import json
 import arcpy
 from mcp.server.mcpserver import MCPServer
 
-from ..tools.system.tools import get_arcgis_system_info
+from ..tools.system import get_arcgis_system_info
 from .docs import get_rules_resource, get_skills_resource
 
 

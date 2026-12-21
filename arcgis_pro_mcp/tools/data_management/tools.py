@@ -1,39 +1,31 @@
-"""Data management and geodatabase tools for ArcGIS Pro MCP Server."""
+"""MCP tool adapters and ToolSpecs for Data Management operations."""
 
 from __future__ import annotations
-from typing import Any, Dict, List, Optional
+
+from typing import Any, Dict, Optional
+from mcp.types import ToolAnnotations
+
+from ...utils import arcpy_safe
+from .._mcp_adapter import ToolSpec
 from .schemas import (
     AddFieldRequest,
     CreateFeatureClassRequest,
     CreateFileGDBRequest,
     DeleteDatasetRequest,
+    DescribeDatasetOutput,
     DescribeDatasetRequest,
     ExportDatasetRequest,
     ListGDBContentsRequest,
+    ListGdbContentsOutput,
 )
 from .service import DataManagementService
-from ...utils import arcpy_safe
 
 
 @arcpy_safe
-def create_file_gdb(
-    out_folder_path: str,
-    gdb_name: str,
-) -> Dict[str, Any]:
-    """Creates a new File Geodatabase (.gdb) in the specified folder.
-
-    Parameters:
-        out_folder_path: Folder where the geodatabase will be created.
-        gdb_name: Name of the geodatabase (with or without .gdb extension).
-    """
-    req = CreateFileGDBRequest(
-        out_folder_path=out_folder_path,
-        gdb_name=gdb_name,
-    )
-    return DataManagementService.create_file_gdb(
-        out_folder_path=req.out_folder_path,
-        gdb_name=req.gdb_name,
-    )
+def create_file_gdb(out_folder_path: str, gdb_name: str) -> Dict[str, Any]:
+    """Create a new File Geodatabase (.gdb) in the target folder."""
+    req = CreateFileGDBRequest(out_folder_path=out_folder_path, gdb_name=gdb_name)
+    return DataManagementService.create_file_gdb(req.out_folder_path, req.gdb_name)
 
 
 @arcpy_safe
@@ -45,16 +37,7 @@ def create_feature_class(
     has_m: str = "DISABLED",
     has_z: str = "DISABLED",
 ) -> Dict[str, Any]:
-    """Creates an empty feature class in a geodatabase or folder.
-
-    Parameters:
-        out_path: Destination geodatabase or folder path.
-        out_name: Name of the new feature class.
-        geometry_type: 'POINT', 'MULTIPOINT', 'POLYLINE', 'POLYGON', 'MULTPATCH'.
-        spatial_reference_wkid: WKID code (e.g., 4326 for WGS84, 3857 for Web Mercator, 2100 for GGRS87).
-        has_m: 'ENABLED' or 'DISABLED'.
-        has_z: 'ENABLED' or 'DISABLED'.
-    """
+    """Create an empty feature class in a File Geodatabase or folder."""
     req = CreateFeatureClassRequest(
         out_path=out_path,
         out_name=out_name,
@@ -75,21 +58,14 @@ def create_feature_class(
 
 @arcpy_safe
 def list_gdb_contents(gdb_path: str) -> Dict[str, Any]:
-    """Inspects a File Geodatabase (.gdb) and catalogs all feature classes, tables,
-
-    feature datasets, and rasters.
-    """
+    """Catalog all feature datasets, feature classes, tables, and rasters in a File Geodatabase."""
     req = ListGDBContentsRequest(gdb_path=gdb_path)
     return DataManagementService.list_gdb_contents(req.gdb_path)
 
 
 @arcpy_safe
 def describe_dataset(dataset_path: str) -> Dict[str, Any]:
-    """Returns comprehensive metadata, schema, fields, extent, and geometry info for any dataset.
-
-    Parameters:
-        dataset_path: Path to shapefile, GDB feature class, table, or raster.
-    """
+    """Return metadata, field schema, extent, geometry type, and spatial reference for a dataset."""
     req = DescribeDatasetRequest(dataset_path=dataset_path)
     return DataManagementService.describe_dataset(req.dataset_path)
 
@@ -100,13 +76,7 @@ def export_dataset(
     out_data: str,
     where_clause: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Exports or converts datasets between formats (Shapefile, Feature Class, GeoJSON, CSV).
-
-    Parameters:
-        in_data: Input feature class or table.
-        out_data: Destination path (e.g. .shp, inside .gdb, .geojson).
-        where_clause: Optional SQL where clause to filter rows during export.
-    """
+    """Export datasets between Shapefile, GDB Feature Class, and GeoJSON (use `run_geoprocessing_tool('ExportTable_conversion', ...)` for CSV)."""
     req = ExportDatasetRequest(
         in_data=in_data,
         out_data=out_data,
@@ -128,16 +98,7 @@ def add_field(
     field_alias: Optional[str] = None,
     field_is_nullable: bool = True,
 ) -> Dict[str, Any]:
-    """Adds a new column / field to a feature class or table.
-
-    Parameters:
-        in_table: Table or feature class path.
-        field_name: Name of the field to add.
-        field_type: 'TEXT', 'FLOAT', 'DOUBLE', 'SHORT', 'LONG', 'DATE', 'BLOB'.
-        field_length: Character length (for TEXT fields).
-        field_alias: Human-readable alias name.
-        field_is_nullable: Whether NULL values are permitted.
-    """
+    """Add an attribute field to an existing feature class or table."""
     req = AddFieldRequest(
         in_table=in_table,
         field_name=field_name,
@@ -158,10 +119,89 @@ def add_field(
 
 @arcpy_safe
 def delete_dataset(target_data: str) -> Dict[str, Any]:
-    """Deletes an ArcGIS dataset (feature class, table, or raster) safely.
+    """Permanently delete a feature class, shapefile, table, or raster dataset."""
+    req = DeleteDatasetRequest(target_data=target_data)
+    return DataManagementService.delete_dataset(req.target_data)
 
-    Parameters:
-        target_data: Path to dataset to delete.
-    """
-    req = DeleteDatasetRequest(dataset_path=target_data)
-    return DataManagementService.delete_dataset(req.dataset_path)
+
+TOOL_SPECS = (
+    ToolSpec(
+        fn=create_file_gdb,
+        annotations=ToolAnnotations(
+            title="Create File Geodatabase",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=CreateFileGDBRequest,
+    ),
+    ToolSpec(
+        fn=create_feature_class,
+        annotations=ToolAnnotations(
+            title="Create Feature Class",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=CreateFeatureClassRequest,
+    ),
+    ToolSpec(
+        fn=list_gdb_contents,
+        annotations=ToolAnnotations(
+            title="List Geodatabase Contents",
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=ListGDBContentsRequest,
+        output_model=ListGdbContentsOutput,
+    ),
+    ToolSpec(
+        fn=describe_dataset,
+        annotations=ToolAnnotations(
+            title="Describe Dataset",
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=DescribeDatasetRequest,
+        output_model=DescribeDatasetOutput,
+    ),
+    ToolSpec(
+        fn=export_dataset,
+        annotations=ToolAnnotations(
+            title="Export Dataset",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=ExportDatasetRequest,
+    ),
+    ToolSpec(
+        fn=add_field,
+        annotations=ToolAnnotations(
+            title="Add Field",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=False,
+        ),
+        request_model=AddFieldRequest,
+    ),
+    ToolSpec(
+        fn=delete_dataset,
+        annotations=ToolAnnotations(
+            title="Delete Dataset",
+            read_only_hint=False,
+            destructive_hint=True,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=DeleteDatasetRequest,
+    ),
+)

@@ -21,7 +21,7 @@ Reusable multi-step operational playbooks for AI assistants interacting with Arc
    - Quantitative choropleth: `renderer_type="GraduatedColorsRenderer"` with `field_name`, `break_count` (2–32), `classification_method` (`NaturalBreaks`, `Quantile`, `EqualInterval`), and `color_ramp_name` (e.g., `Viridis`, `Plasma`, `Cividis`).
 3. Check the returned `accessibility` WCAG 2.1 contrast ratios (target `>= 3.0:1` for symbols, `>= 4.5:1` for labels).
 4. Configure dynamic Arcade labels with `set_layer_labels` (e.g., `expression="$feature.Name"`).
-5. **If the `.aprx` is locked by an open ArcGIS Pro GUI session**: The server stages the exact `arcpy.mp.ArcGISProject("CURRENT")` calls into `ai_live_action.py` without duplicating the `.aprx`. Instruct the user to click **Run AI Live Task** in `AI_Live_Sync.pyt`.
+5. **When the `.aprx` is open in ArcGIS Pro**: Ensure the user clicked **Connect** in the **MCP Live Bridge** Dockpane. Project and cartography tools automatically route via `%LOCALAPPDATA%\ArcGISProMCP\bridge.json` against `ArcGISProject("CURRENT")` and refresh the active map view immediately. If the bridge is disconnected, paused, unauthorized, or targeting a different `.aprx`, handle the explicit error code (`BRIDGE_NOT_RUNNING`, `BRIDGE_PAUSED`, `PROJECT_MISMATCH`, `BRIDGE_BUSY`, `UNAUTHORIZED`, `CANCELLED`, `TIMEOUT`).
 6. Export maps via `export_map` (`300` DPI for print, `96–150` DPI for web).
 
 ---
@@ -50,13 +50,13 @@ Reusable multi-step operational playbooks for AI assistants interacting with Arc
 1. Create `.gdb` containers with `create_file_gdb` and feature classes with `create_feature_class(out_path, out_name, geometry_type, spatial_reference_wkid)`.
 2. Inspect existing contents with `list_gdb_contents(gdb_path)`.
 3. Extend schemas with `add_field` and populate attributes via `calculate_field` (`PYTHON3` expressions).
-4. Convert formats (`Shapefile`, `GDB Feature Class`, `GeoJSON`, `CSV`) using `export_dataset`.
+4. Convert spatial formats (`Shapefile`, `GDB Feature Class`, `GeoJSON`) using `export_dataset` (for tabular `CSV` exports, use `run_geoprocessing_tool("ExportTable_conversion", ...)`).
 
 ---
 
 ## 6. Error Recovery & Diagnostics
 
-- **File locked (`ERROR 000229` / `OSError`)**: Do not create `_updated.aprx`. Use `ai_live_action.py` + `AI_Live_Sync.pyt` (`Run AI Live Task`).
+- **File locked / Bridge errors (`BRIDGE_NOT_RUNNING`, `BRIDGE_PAUSED`, `PROJECT_MISMATCH`, `BRIDGE_BUSY`, `UNAUTHORIZED`, `CANCELLED`, `TIMEOUT`)**: Do not create `_updated.aprx`. When `BRIDGE_NOT_RUNNING` occurs on a locked `.aprx`, ask the user to click **Connect** in the **MCP Live Bridge** Dockpane in ArcGIS Pro. When `BRIDGE_PAUSED` occurs, wait for the user to click **Resume**. Standalone `.gdb`/raster tools continue running in headless `arcgispro-py3`.
 - **Missing license (`ERROR 000824`)**: Verify extension availability with `manage_extension(extension_name, action="status")`.
 - **Invalid geometry (`ERROR 000582`)**: Use `run_geoprocessing_tool("RepairGeometry_management", {"in_features": ...})` or inspect via `describe_dataset`.
 - **Complex multi-step ArcPy workflows**: When `ENABLE_ARCPY_EXEC=true`, use `execute_arcpy_code` with `return_variables` for atomic custom cursor/geometry operations.

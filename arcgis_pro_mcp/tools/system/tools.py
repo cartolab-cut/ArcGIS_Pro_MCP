@@ -1,18 +1,19 @@
-"""System and environment tools for ArcGIS Pro MCP Server."""
+"""MCP tool adapters and ToolSpecs for System and Environment operations."""
 
 from __future__ import annotations
-from typing import Any, Dict, List, Optional
-from .schemas import ManageExtensionRequest
-from .service import SystemService
+
+from typing import Any, Dict, Optional
+from mcp.types import ToolAnnotations
+
 from ...utils import arcpy_safe
+from .._mcp_adapter import ToolSpec
+from .schemas import ManageExtensionRequest, SetArcGISEnvironmentRequest, SystemInfoOutput
+from .service import SystemService
 
 
 @arcpy_safe
 def get_arcgis_system_info() -> Dict[str, Any]:
-    """Returns comprehensive system information about the active ArcGIS Pro environment,
-
-    including version, license level, active workspaces, and available extensions.
-    """
+    """Return active ArcGIS Pro version, build, license level, environments, and extension status."""
     return SystemService.get_system_info()
 
 
@@ -24,21 +25,20 @@ def set_arcgis_environment(
     output_coordinate_system_wkid: Optional[int] = None,
     parallel_processing_factor: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Updates global ArcGIS geoprocessing environment variables.
-
-    Parameters:
-        workspace: Path to primary geodatabase or folder workspace.
-        scratch_workspace: Path to scratch workspace.
-        overwrite_output: Whether to overwrite existing datasets (True/False).
-        output_coordinate_system_wkid: WKID / EPSG code for output geometries (e.g. 4326 for WGS84, 3857 for Web Mercator).
-        parallel_processing_factor: Parallel processing setting (e.g., '50%', '0', '4').
-    """
-    return SystemService.set_environment(
+    """Update process-global ArcGIS geoprocessing environment settings (`arcpy.env`)."""
+    req = SetArcGISEnvironmentRequest(
         workspace=workspace,
         scratch_workspace=scratch_workspace,
         overwrite_output=overwrite_output,
         output_coordinate_system_wkid=output_coordinate_system_wkid,
         parallel_processing_factor=parallel_processing_factor,
+    )
+    return SystemService.set_environment(
+        workspace=req.workspace,
+        scratch_workspace=req.scratch_workspace,
+        overwrite_output=req.overwrite_output,
+        output_coordinate_system_wkid=req.output_coordinate_system_wkid,
+        parallel_processing_factor=req.parallel_processing_factor,
     )
 
 
@@ -47,12 +47,7 @@ def manage_extension(
     extension_name: str,
     action: str = "check_out",
 ) -> Dict[str, Any]:
-    """Manages an ArcGIS Pro extension license (check status, check out, or check in).
-
-    Parameters:
-        extension_name: Name of extension (e.g. 'Spatial', '3D', 'Network', 'ImageAnalyst').
-        action: One of 'status', 'check_out', 'check_in'.
-    """
+    """Check availability, check out, or check in an ArcGIS Pro extension license."""
     req = ManageExtensionRequest(
         extension_name=extension_name,
         action=action,
@@ -61,3 +56,40 @@ def manage_extension(
         extension_name=req.extension_name,
         action=req.action,
     )
+
+
+TOOL_SPECS = (
+    ToolSpec(
+        fn=get_arcgis_system_info,
+        annotations=ToolAnnotations(
+            title="Get ArcGIS System Info",
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        output_model=SystemInfoOutput,
+    ),
+    ToolSpec(
+        fn=set_arcgis_environment,
+        annotations=ToolAnnotations(
+            title="Set ArcGIS Environment",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=SetArcGISEnvironmentRequest,
+    ),
+    ToolSpec(
+        fn=manage_extension,
+        annotations=ToolAnnotations(
+            title="Manage Extension License",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=ManageExtensionRequest,
+    ),
+)

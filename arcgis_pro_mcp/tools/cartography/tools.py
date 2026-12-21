@@ -1,7 +1,12 @@
-"""Cartography, symbology, and labeling tools for ArcGIS Pro MCP Server."""
+"""MCP tool adapters and ToolSpecs for Cartography, Symbology, and Labeling."""
 
 from __future__ import annotations
+
 from typing import Any, Dict, List, Optional, Union
+from mcp.types import ToolAnnotations
+
+from ...utils import arcpy_safe
+from .._mcp_adapter import ToolSpec
 from .schemas import (
     ApplySymbologyFromLayerRequest,
     CreateLayerFileRequest,
@@ -9,7 +14,6 @@ from .schemas import (
     SetLayerSymbologyRequest,
 )
 from .service import CartographyService
-from ...utils import arcpy_safe
 
 
 @arcpy_safe
@@ -29,24 +33,7 @@ def set_layer_symbology(
     save_copy_path: Optional[str] = None,
     export_lyrx: bool = False,
 ) -> Dict[str, Any]:
-    """Applies a symbology renderer (SimpleRenderer, UniqueValueRenderer, GraduatedColorsRenderer) to a layer in an ArcGIS Pro project.
-
-    Parameters:
-        project_path: Path to the .aprx project file.
-        map_name: Name of the map containing the layer.
-        layer_name: Name of the target layer.
-        renderer_type: 'SimpleRenderer', 'UniqueValueRenderer', or 'GraduatedColorsRenderer'.
-        symbol_color: RGB list [r, g, b] or [r, g, b, a], hex string '#RRGGBB', or dict {'RGB': [r, g, b, a]}.
-        symbol_size: Symbol size (for points) or width (for lines).
-        outline_color: Outline color for polygon or point symbols.
-        outline_width: Outline width in points.
-        field_name: Classification field for UniqueValueRenderer or GraduatedColorsRenderer.
-        color_ramp_name: Optional name of the color ramp from project styles.
-        break_count: Number of classes for GraduatedColorsRenderer (default: 5).
-        classification_method: 'NaturalBreaks', 'EqualInterval', 'Quantile', 'GeometricInterval'.
-        save_copy_path: Optional path to save a copy of the modified .aprx.
-        export_lyrx: Whether to export an updated .lyrx file into the project directory (default: False).
-    """
+    """Apply a symbology renderer directly to a layer (returns WCAG 2.1 contrast ratios; keeps `export_lyrx=False` by default)."""
     req = SetLayerSymbologyRequest(
         project_path=project_path,
         map_name=map_name,
@@ -94,20 +81,7 @@ def set_layer_labels(
     sql_query: Optional[str] = None,
     save_copy_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Configures dynamic labeling, Arcade expressions, and font styling for a layer.
-
-    Parameters:
-        project_path: Path to the .aprx project file.
-        map_name: Name of the map containing the layer.
-        layer_name: Name of the target layer.
-        enable_labels: Whether labels should be visible (True/False).
-        expression: Arcade label expression (e.g., '$feature.Name' or '\"ID: \" + $feature.ID').
-        font_size: Label text size in points.
-        font_color: Label color as hex string, RGB list, or dict.
-        font_family: Font family name (default: 'Arial').
-        sql_query: Optional SQL query to restrict which features are labeled.
-        save_copy_path: Optional path to save a copy of the modified project.
-    """
+    """Configure layer label visibility, Arcade expression, and font styling (with WCAG 2.1 contrast checks)."""
     req = SetLayerLabelsRequest(
         project_path=project_path,
         map_name=map_name,
@@ -141,14 +115,7 @@ def apply_symbology_from_layer(
     symbology_fields: Optional[str] = None,
     update_symbology: str = "DEFAULT",
 ) -> Dict[str, Any]:
-    """Applies the symbology and rendering properties from another layer or .lyrx file.
-
-    Parameters:
-        in_layer: Target layer or feature class to be styled.
-        symbology_layer: Source layer or .lyrx file that contains the desired symbology.
-        symbology_fields: Field mapping specification (e.g., 'VALUE_FIELD cat cat').
-        update_symbology: 'DEFAULT', 'UPDATE', or 'MAINTAIN'.
-    """
+    """Apply symbology from a standalone .lyrx file or reference layer to a target layer."""
     req = ApplySymbologyFromLayerRequest(
         in_layer=in_layer,
         symbology_layer=symbology_layer,
@@ -170,14 +137,7 @@ def create_layer_file(
     layer_name: str,
     out_lyrx_path: str,
 ) -> Dict[str, Any]:
-    """Exports a styled layer from an ArcGIS Pro project to a standalone .lyrx file.
-
-    Parameters:
-        project_path: Path to the .aprx project file.
-        map_name: Name of the map containing the layer.
-        layer_name: Name of the layer to export.
-        out_lyrx_path: Destination path for the .lyrx file.
-    """
+    """Export a styled project layer to a standalone .lyrx file when explicitly requested."""
     req = CreateLayerFileRequest(
         project_path=project_path,
         map_name=map_name,
@@ -190,3 +150,51 @@ def create_layer_file(
         layer_name=req.layer_name,
         out_lyrx_path=req.out_lyrx_path,
     )
+
+
+TOOL_SPECS = (
+    ToolSpec(
+        fn=set_layer_symbology,
+        annotations=ToolAnnotations(
+            title="Set Layer Symbology",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=SetLayerSymbologyRequest,
+    ),
+    ToolSpec(
+        fn=set_layer_labels,
+        annotations=ToolAnnotations(
+            title="Set Layer Labels",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=SetLayerLabelsRequest,
+    ),
+    ToolSpec(
+        fn=apply_symbology_from_layer,
+        annotations=ToolAnnotations(
+            title="Apply Symbology From Layer",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=ApplySymbologyFromLayerRequest,
+    ),
+    ToolSpec(
+        fn=create_layer_file,
+        annotations=ToolAnnotations(
+            title="Create Layer File (.lyrx)",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=CreateLayerFileRequest,
+    ),
+)

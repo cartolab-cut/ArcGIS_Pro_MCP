@@ -1,7 +1,12 @@
-"""Geoprocessing and spatial analysis tools for ArcGIS Pro MCP Server."""
+"""MCP tool adapters and ToolSpecs for Geoprocessing operations."""
 
 from __future__ import annotations
+
 from typing import Any, Dict, List, Optional
+from mcp.types import ToolAnnotations
+
+from ...utils import arcpy_safe
+from .._mcp_adapter import ToolSpec
 from .schemas import (
     BufferAnalysisRequest,
     ClipAnalysisRequest,
@@ -11,7 +16,6 @@ from .schemas import (
     SpatialJoinRequest,
 )
 from .service import GeoprocessingService
-from ...utils import arcpy_safe
 
 
 @arcpy_safe
@@ -19,15 +23,7 @@ def run_geoprocessing_tool(
     tool_name: str,
     arguments: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Dynamically executes any ArcPy geoprocessing tool by name with keyword arguments.
-
-    Example tools: 'Buffer_analysis', 'Clip_analysis', 'SpatialJoin_analysis',
-    'Intersect_analysis', 'Dissolve_management', 'CalculateGeometryAttributes_management'.
-
-    Parameters:
-        tool_name: Name of tool including toolbox suffix if applicable (e.g. 'Buffer_analysis').
-        arguments: Dictionary of parameter names and values.
-    """
+    """Dynamically execute any licensed ArcPy geoprocessing tool by name (e.g., `Buffer_analysis`)."""
     req = RunGeoprocessingToolRequest(
         tool_name=tool_name,
         arguments=arguments,
@@ -47,16 +43,7 @@ def buffer_analysis(
     line_end_type: str = "ROUND",
     dissolve_option: str = "NONE",
 ) -> Dict[str, Any]:
-    """Creates buffer polygons around input features to a specified distance.
-
-    Parameters:
-        in_features: Path or layer name of features to be buffered.
-        out_feature_class: Destination path for buffered features.
-        buffer_distance_or_field: Distance with units (e.g., '500 Meters', '2 Kilometers', '100 Feet') or a numeric field name.
-        line_side: 'FULL', 'LEFT', 'RIGHT', 'OUTSIDE_ONLY'.
-        line_end_type: 'ROUND', 'FLAT'.
-        dissolve_option: 'NONE', 'ALL', 'LIST'.
-    """
+    """Create buffer polygons around input features (automatically uses geodesic buffers for geographic CRS)."""
     req = BufferAnalysisRequest(
         in_features=in_features,
         out_feature_class=out_feature_class,
@@ -82,14 +69,7 @@ def clip_analysis(
     out_feature_class: str,
     cluster_tolerance: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Clips a feature class using another polygon feature layer boundary.
-
-    Parameters:
-        in_features: Features to be clipped.
-        clip_features: Features used to clip the input.
-        out_feature_class: Path to save clipped output.
-        cluster_tolerance: Optional snapping distance with units (e.g. '1 Meter').
-    """
+    """Clip input features to the boundary of polygon clip features."""
     req = ClipAnalysisRequest(
         in_features=in_features,
         clip_features=clip_features,
@@ -112,15 +92,7 @@ def intersect_analysis(
     cluster_tolerance: Optional[str] = None,
     output_type: str = "INPUT",
 ) -> Dict[str, Any]:
-    """Computes a geometric intersection of the input features.
-
-    Parameters:
-        in_features: List of paths to input feature classes.
-        out_feature_class: Output feature class path.
-        join_attributes: 'ALL', 'NO_FID', 'ONLY_FID'.
-        cluster_tolerance: Minimum distance between vertices.
-        output_type: 'INPUT', 'LINE', 'POINT'.
-    """
+    """Compute the geometric intersection of multiple input feature classes."""
     req = IntersectAnalysisRequest(
         in_features=in_features,
         out_feature_class=out_feature_class,
@@ -147,17 +119,7 @@ def spatial_join(
     match_option: str = "INTERSECT",
     search_radius: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Joins attributes from one feature layer to another based on spatial relationship.
-
-    Parameters:
-        target_features: Target feature class receiving attributes.
-        join_features: Features providing attributes.
-        out_feature_class: Output joined feature class.
-        join_operation: 'JOIN_ONE_TO_ONE' or 'JOIN_ONE_TO_MANY'.
-        join_type: 'KEEP_ALL' or 'KEEP_COMMON'.
-        match_option: 'INTERSECT', 'WITHIN_A_DISTANCE', 'CONTAINS', 'WITHIN', etc.
-        search_radius: Distance with units when match_option is 'WITHIN_A_DISTANCE'.
-    """
+    """Join attributes from join features to target features based on a spatial relationship."""
     req = SpatialJoinRequest(
         target_features=target_features,
         join_features=join_features,
@@ -186,15 +148,7 @@ def dissolve_features(
     statistics_fields: Optional[List[List[str]]] = None,
     multi_part: bool = True,
 ) -> Dict[str, Any]:
-    """Aggregates features that have the same attribute values.
-
-    Parameters:
-        in_features: Input features to dissolve.
-        out_feature_class: Output dissolved feature class.
-        dissolve_fields: List of field names to group by.
-        statistics_fields: List of [field, stat_type] pairs (e.g., [['POPULATION', 'SUM']]).
-        multi_part: True to allow multipart polygons/lines.
-    """
+    """Aggregate features sharing attribute values and optionally compute summary statistics."""
     req = DissolveFeaturesRequest(
         in_features=in_features,
         out_feature_class=out_feature_class,
@@ -209,3 +163,73 @@ def dissolve_features(
         statistics_fields=req.statistics_fields,
         multi_part=req.multi_part,
     )
+
+
+TOOL_SPECS = (
+    ToolSpec(
+        fn=run_geoprocessing_tool,
+        annotations=ToolAnnotations(
+            title="Run Geoprocessing Tool",
+            read_only_hint=False,
+            destructive_hint=True,
+            idempotent_hint=False,
+            open_world_hint=True,
+        ),
+        request_model=RunGeoprocessingToolRequest,
+    ),
+    ToolSpec(
+        fn=buffer_analysis,
+        annotations=ToolAnnotations(
+            title="Buffer Analysis",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=BufferAnalysisRequest,
+    ),
+    ToolSpec(
+        fn=clip_analysis,
+        annotations=ToolAnnotations(
+            title="Clip Analysis",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=ClipAnalysisRequest,
+    ),
+    ToolSpec(
+        fn=intersect_analysis,
+        annotations=ToolAnnotations(
+            title="Intersect Analysis",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=IntersectAnalysisRequest,
+    ),
+    ToolSpec(
+        fn=spatial_join,
+        annotations=ToolAnnotations(
+            title="Spatial Join",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=SpatialJoinRequest,
+    ),
+    ToolSpec(
+        fn=dissolve_features,
+        annotations=ToolAnnotations(
+            title="Dissolve Features",
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=False,
+        ),
+        request_model=DissolveFeaturesRequest,
+    ),
+)

@@ -12,3 +12,13 @@ class BaseMCPModel(BaseModel):
         arbitrary_types_allowed=True,
         extra="allow",
     )
+
+
+class BaseMCPOutputModel(BaseModel):
+    """Base Pydantic model for typed MCP tool outputSchema definitions."""
+
+    model_config = ConfigDict(
+        use_enum_values=True,
+        populate_by_name=True,
+        extra="ignore",
+    )

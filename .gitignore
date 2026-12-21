@@ -63,3 +63,10 @@ Thumbs.db
 
 # Local logs
 *.log
+
+# .NET / ArcGIS Pro Add-in build outputs
+addin/bin/
+addin/obj/
+*.esriAddinX
+*.user
+*.suo

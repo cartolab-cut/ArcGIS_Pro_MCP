@@ -1,23 +1,15 @@
 """Scripting vertical slice: dynamic ArcPy code execution."""
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
 
+from .._mcp_adapter import register_tool_specs
 from .service import ScriptingService
-from .tools import execute_arcpy_code
+from .tools import TOOL_SPECS, execute_arcpy_code
 
 
 def register(server: MCPServer) -> None:
     """Register all scripting tools with the MCPServer instance."""
-    server.add_tool(
-        execute_arcpy_code,
-        annotations=ToolAnnotations(
-            title="Execute ArcPy Code",
-            read_only_hint=False,
-            destructive_hint=True,
-            idempotent_hint=False,
-        ),
-    )
+    register_tool_specs(server, TOOL_SPECS)
 
 
 __all__ = [

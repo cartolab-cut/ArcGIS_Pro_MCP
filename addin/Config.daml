@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArcGIS defaultAssembly="ArcGISProMCP.dll"
+        defaultNamespace="ArcGISProMCP"
+        xmlns="http://schemas.esri.com/DADF/Registry"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
+
+  <AddInInfo id="{a7b8c9d0-1234-4e5f-8a9b-0c1d2e3f4a5b}" version="1.0.0" desktopVersion="3.8">
+    <Name>ArcGIS Pro MCP Live Bridge</Name>
+    <Description>Localhost HTTP live bridge connecting ArcGIS_Pro_MCP to the active ArcGIS Pro 3.8 session.</Description>
+    <Image>pack://application:,,,/ArcGIS.Desktop.Resources;component/Images/GenericButtonBlue32.png</Image>
+    <Author>Pavlos Demetriades</Author>
+    <Company>ArcGIS_Pro_MCP</Company>
+    <Date>2026-11-29</Date>
+    <Subject>Framework</Subject>
+  </AddInInfo>
+
+  <modules>
+    <insertModule id="ArcGISProMCP_Module" className="ArcGISProMCPModule" autoLoad="false" caption="ArcGIS Pro MCP Live Bridge">
+      <groups>
+        <group id="ArcGISProMCP_Group1" caption="MCP Live Bridge" appearsOnAddInTab="true">
+          <button refID="ArcGISProMCP_ShowDockpaneButton" size="large" />
+        </group>
+      </groups>
+
+      <controls>
+        <button id="ArcGISProMCP_ShowDockpaneButton"
+                caption="MCP Live Bridge"
+                className="LiveBridgeDockpane_ShowButton"
+                loadOnClick="true"
+                smallImage="pack://application:,,,/ArcGIS.Desktop.Resources;component/Images/GenericButtonBlue16.png"
+                largeImage="pack://application:,,,/ArcGIS.Desktop.Resources;component/Images/GenericButtonBlue32.png">
+          <tooltip heading="MCP Live Bridge">
+            Open the ArcGIS Pro MCP Live Bridge dockpane to connect, pause, cancel, and inspect live MCP commands.
+            <disabledText />
+          </tooltip>
+        </button>
+      </controls>
+
+      <dockPanes>
+        <dockPane id="ArcGISProMCP_LiveBridgeDockpane"
+                  caption="MCP Live Bridge"
+                  className="LiveBridgeDockpaneViewModel"
+                  dock="group"
+                  dockWith="esri_core_projectDockPane">
+          <content className="LiveBridgeDockpaneView" />
+        </dockPane>
+      </dockPanes>
+    </insertModule>
+  </modules>
+
+</ArcGIS>

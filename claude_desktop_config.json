@@ -6,7 +6,8 @@
         "C:\\path\\to\\ArcGIS_Pro_MCP\\run_server.py"
       ],
       "env": {
-        "PYTHONIOENCODING": "utf-8"
+        "PYTHONIOENCODING": "utf-8",
+        "ENABLE_ARCPY_EXEC": "true"
       }
     }
   }

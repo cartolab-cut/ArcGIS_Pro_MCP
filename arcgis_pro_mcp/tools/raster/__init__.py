@@ -1,10 +1,11 @@
 """Raster vertical slice: DEM metadata, hillshade, slope, aspect, contours, and masking."""
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
 
+from .._mcp_adapter import register_tool_specs
 from .service import RasterService
 from .tools import (
+    TOOL_SPECS,
     calculate_aspect,
     calculate_slope,
     create_contours,
@@ -16,60 +17,7 @@ from .tools import (
 
 def register(server: MCPServer) -> None:
     """Register all raster tools with the MCPServer instance."""
-    server.add_tool(
-        describe_raster,
-        annotations=ToolAnnotations(
-            title="Describe Raster",
-            read_only_hint=True,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        create_hillshade,
-        annotations=ToolAnnotations(
-            title="Create Hillshade",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        calculate_slope,
-        annotations=ToolAnnotations(
-            title="Calculate Slope",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        calculate_aspect,
-        annotations=ToolAnnotations(
-            title="Calculate Aspect",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        create_contours,
-        annotations=ToolAnnotations(
-            title="Create Contours",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        extract_raster_by_mask,
-        annotations=ToolAnnotations(
-            title="Extract Raster by Mask",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
+    register_tool_specs(server, TOOL_SPECS)
 
 
 __all__ = [

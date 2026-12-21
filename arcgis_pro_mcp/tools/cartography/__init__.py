@@ -1,10 +1,11 @@
 """Cartography vertical slice: symbology, labeling, and .lyrx tools."""
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
 
+from .._mcp_adapter import register_tool_specs
 from .service import CartographyService
 from .tools import (
+    TOOL_SPECS,
     apply_symbology_from_layer,
     create_layer_file,
     set_layer_labels,
@@ -14,42 +15,7 @@ from .tools import (
 
 def register(server: MCPServer) -> None:
     """Register all cartography tools with the MCPServer instance."""
-    server.add_tool(
-        set_layer_symbology,
-        annotations=ToolAnnotations(
-            title="Set Layer Symbology",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        set_layer_labels,
-        annotations=ToolAnnotations(
-            title="Set Layer Labels",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        apply_symbology_from_layer,
-        annotations=ToolAnnotations(
-            title="Apply Symbology From Layer",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
-    server.add_tool(
-        create_layer_file,
-        annotations=ToolAnnotations(
-            title="Create Layer File (.lyrx)",
-            read_only_hint=False,
-            destructive_hint=False,
-            idempotent_hint=True,
-        ),
-    )
+    register_tool_specs(server, TOOL_SPECS)
 
 
 __all__ = [

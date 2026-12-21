@@ -13,9 +13,10 @@ It enables AI assistants to inspect `.aprx` projects, run geoprocessing tools, c
 
 ## Key Features
 
-- **Vertical-Slice MCP Architecture**: Organized around MCP primitives (`tools/<category>/`, `resources/`, `prompts/`), where each tool slice co-locates its `@arcpy_safe` MCP adapters (`tools.py`), **Pydantic v2** request schemas (`schemas.py`), ArcPy service (`service.py`), and `ToolAnnotations` registration (`__init__.py`).
+- **Vertical-Slice MCP Architecture**: Organized around MCP primitives (`tools/<category>/`, `resources/`, `prompts/`), where each discipline slice co-locates its `@arcpy_safe` MCP adapters and `TOOL_SPECS` (`tools.py`), **Pydantic v2** request and discipline output schemas (`schemas.py`), ArcPy service (`service.py` plus focused `_*.py` submodules for `projects` and `cartography`), and `register_tool_specs(...)` registration (`__init__.py`) with explicit `ToolAnnotations` (including `openWorldHint`).
+- **MCP Protocol Alignment & Context Engineering**: Normalizes tool failures into `CallToolResult(isError=True)` via `tools/_mcp_adapter.py` (stripping raw tracebacks from MCP responses while logging them server-side), binds Pydantic `request_model` descriptions/enums/bounds directly into MCP `inputSchema`, suppresses generic `outputSchema` bloat on untyped tools (`structured_output=False`), exposes closed `outputSchema` models for 7 high-chaining read/inspection tools (`inspect_project`, `list_map_layers`, `list_gdb_contents`, `describe_dataset`, `query_features`, `describe_raster`, `get_arcgis_system_info`), and surfaces cross-cutting operational rules via `MCPServer(instructions=...)`.
 - **Cartography and Symbology (`arcpy.mp`)**: Configures `SimpleRenderer`, `UniqueValueRenderer`, and `GraduatedColorsRenderer` (Jenks Natural Breaks, Quantile, Equal Interval), Arcade dynamic labeling, and `.lyrx` export/import.
-- **Live Sync for Locked `.aprx` Sessions (`AI_Live_Sync.pyt`)**: When an open ArcGIS Pro session locks an `.aprx` file, mutating tools stage Python commands into `ai_live_action.py` so the included Python Toolbox can apply updates inside the active session without restarting ArcGIS Pro.
+- **Live Bridge Add-in for Open ArcGIS Pro 3.8 Sessions (`addin/`)**: When an `.aprx` is open in ArcGIS Pro 3.8, the `.NET 10` Add-in (`ArcGISProMCP.esriAddinX`) exposes an authenticated localhost HTTP bridge (`127.0.0.1:0` + 256-bit bearer token discovered via `%LOCALAPPDATA%\ArcGISProMCP\bridge.json`) with a WPF Dockpane (`Connect`, `Pause`, `Cancel`, `execute_arcpy_code` opt-in, 500-entry live log) so project, cartography, and `CURRENT` scripting tools execute live inside Pro without file-lock conflicts.
 - **Project and Map Automation**: Inspects `.aprx` projects, lists layers and field schemas, adds spatial data to maps, updates basemaps and map coordinate systems, and exports layouts to PNG, JPEG, PDF, or TIFF.
 - **Geoprocessing and Spatial Analysis**: Exposes typed tools for Buffer, Clip, Intersect, Spatial Join, and Dissolve alongside `run_geoprocessing_tool` for dynamic ArcPy tool execution.
 - **Geodatabase and Data Management**: Creates File Geodatabases (`.gdb`) and feature classes with custom coordinate systems (EPSG/WKID), inspects schemas, adds fields, deletes datasets, and exports between Feature Class, Shapefile, and GeoJSON.
@@ -37,10 +38,11 @@ flowchart LR
     Server --> Resources["resources/ (system + RULES.md / SKILLS.md)"]
     Server --> Prompts["prompts/"]
     Tools --> Services["tools/<category>/service.py"]
-    Services --> ArcPy["arcpy"]
+    Services --> ArcPy["arcpy (Headless / Closed Pro)"]
     ArcPy --> Data[".aprx / .gdb / rasters"]
-    Services -. "OSError (.aprx locked)" .-> Stage["ai_live_action.py"]
-    Stage --> Toolbox["AI_Live_Sync.pyt (Run AI Live Task in ArcGIS Pro)"]
+    Services -. "bridge.json active" .-> BridgeClient["bridge_client.py (stdlib http.client)"]
+    BridgeClient --> AddIn["ArcGISProMCP.esriAddinX (127.0.0.1:0 + Bearer)"]
+    AddIn --> ProSession["ArcGIS Pro 3.8 GUI (QueuedTask / Bundled .pyt)"]
 ```
 
 Tools are organized into three execution tiers:
@@ -53,7 +55,7 @@ Tools are organized into three execution tiers:
 
 - **Operating System and License**: Windows only; requires a local ArcGIS Pro desktop installation and valid Esri license. Surface raster tools (`create_hillshade`, `calculate_slope`, `calculate_aspect`, `create_contours`) require the **Spatial Analyst** or **3D Analyst** extension; `extract_raster_by_mask` uses Spatial Analyst `ExtractByMask` when available and falls back to `arcpy.management.Clip`.
 - **Single-Process Synchronous Execution**: ArcPy calls run synchronously in one Python process with no background job queue. Settings changed via `set_arcgis_environment` mutate process-global `arcpy.env`.
-- **`.aprx` State and Locking**: Project tools accept an explicit `project_path` per call and save directly when the `.aprx` is unlocked (or write to `save_copy_path` when supplied). When ArcGIS Pro holds a file lock (`OSError`), supported write operations (`add_layer_to_map`, `set_basemap`, `set_map_spatial_reference`, `set_layer_symbology`, `set_layer_labels`) stage commands in `ai_live_action.py` for manual execution inside ArcGIS Pro.
+- **`.aprx` State, Closed-Pro vs. Live-Bridge Routing**: Standalone data tools (`analysis`, `data_management`, `geoprocessing`, `raster`, `system`) always execute in headless `arcgispro-py3`. Project and cartography tools execute directly in headless `arcgispro-py3` when ArcGIS Pro is closed, and automatically route through `BridgeClient` when `%LOCALAPPDATA%\ArcGISProMCP\bridge.json` advertises a live ArcGIS Pro session. If a `.aprx` is locked by ArcGIS Pro without a connected bridge (or if paused, busy, mismatched, unauthorized, cancelled, or timed out), the server returns an explicit machine-readable error (`BRIDGE_NOT_RUNNING`, `BRIDGE_PAUSED`, `BRIDGE_BUSY`, `PROJECT_MISMATCH`, `UNAUTHORIZED`, `CANCELLED`, `TIMEOUT`, `EXECUTION_ERROR`) with no silent file-staging fallback.
 - **Tool-Specific Limits**: `query_features` clamps `limit` between `1` and `1000` rows per call. `export_map` renders via an existing Layout containing a `MAPFRAME_ELEMENT` for the target map using `resolution_dpi` and `format_type` (the `width` and `height` parameters are currently unused).
 
 ### Security and Trust Boundary
@@ -74,13 +76,17 @@ ArcGIS_Pro_MCP/
 │   ├── __init__.py              # Package init (exports create_server, main)
 │   ├── server.py                # MCP server factory, CLI parser, register_all_* calls
 │   ├── config.py                # ArcGIS Pro detection (ARCGISPRO_HOME / registry) and security flags
-│   ├── utils.py                 # Path sanitization, WCAG contrast, extension scope, live-action staging
-│   ├── models/                  # Shared Pydantic base model & domain Enums
+│   ├── bridge_client.py         # Stdlib http.client bridge client & bridge.json discovery
+│   ├── utils.py                 # Path sanitization, WCAG contrast, extension scope, ArcPy helpers
+│   ├── models/                  # Shared Pydantic base models, output schemas & domain Enums
 │   │   ├── __init__.py          # Exports BaseMCPModel and Enums
-│   │   ├── base.py              # BaseMCPModel configuration
-│   │   └── enums.py             # GeometryType, BasemapName, RendererType, etc.
-│   ├── tools/                   # Categorized Vertical Slices (39 MCP tools + ToolAnnotations)
+│   │   ├── base.py              # BaseMCPModel (inputs) & BaseMCPOutputModel (outputs)
+│   │   ├── enums.py             # GeometryType, BasemapName, RendererType, etc.
+│   │   └── outputs.py           # Backward-compatible re-export facade for 7 discipline outputSchema models
+│   ├── tools/                   # Compact Discipline Vertical Slices (39 MCP tools across 8 categories)
 │   │   ├── __init__.py          # Consolidated tool exports (__all__) & register_all_tools()
+│   │   ├── _bridge_helpers.py   # Shared Live Bridge routing, lock error, and project dir helpers
+│   │   ├── _mcp_adapter.py      # Shared MCP adapter (ToolSpec, request_model->inputSchema, isError, outputSchema)
 │   │   ├── system/              # Info, licenses, workspaces, extensions
 │   │   ├── projects/            # .aprx inspect, basemaps, CRS, export map
 │   │   ├── cartography/         # Symbology, renderers, labels, .lyrx export
@@ -94,20 +100,27 @@ ArcGIS_Pro_MCP/
 │   │   └── docs.py              # arcgis://docs/rules & arcgis://docs/skills
 │   └── prompts/                 # MCP Prompt templates
 │       └── __init__.py          # register_all_prompts() + GIS specialist prompts
-├── toolbox/
-│   ├── AI_Live_Sync.pyt         # Primary live-sync toolbox (Run AI Live Task -> ai_live_action.py)
-│   ├── README_AI_LIVE_SYNC.md   # Setup and usage guide for AI_Live_Sync.pyt
-│   ├── MCP_Sync.pyt             # Companion/legacy basemap, CRS, and .lyrx sync toolbox
-│   └── README_TOOLBOX.md        # Setup and usage guide for MCP_Sync.pyt
+├── addin/
+│   ├── ArcGISProMCP.csproj      # .NET 10 ArcGIS Pro 3.8 Add-in project (.esriAddinX)
+│   ├── Config.daml              # ArcGIS Pro 3.8 DAML manifest (Ribbon button + Dockpane)
+│   ├── Module/                  # ArcGISProMCPModule lifecycle & project event hooks
+│   ├── Bridge/                  # Loopback TcpListener, discovery, coordinator, Native & GP executors
+│   ├── UI/                      # WPF LiveBridgeDockpane XAML & ViewModel
+│   └── Install/Toolbox/         # Bundled ArcGISProMCPBridge.pyt script tool
+├── docs/
+│   └── designs/                 # Architecture & implementation design documents
+├── tests/
+│   ├── __init__.py              # Test package init for unittest discovery
+│   ├── test_server.py           # End-to-end ArcPy & MCP protocol integration suite (10 tests)
+│   ├── test_bridge_client.py    # Unit tests for BridgeClient, auth/Host checks, and routing (11 tests)
+│   └── test_mcp_adapter.py      # Unit tests for MCP adapter, parity guards, bridge facades, and output models (7 tests)
 ├── RULES.md                     # Canonical rules for all MCP clients & contributors
 ├── SKILLS.md                    # Multi-step GIS & Cartography operational playbooks
-├── GEMINI.md                    # Antigravity project rules pointer
 ├── run_server.py                # Direct Python launcher
 ├── run_server.bat               # Windows batch launcher (Pro Python -> propy.bat -> PATH)
 ├── run_server.ps1               # PowerShell launcher (-Transport, -HostAddress, -Port)
 ├── claude_desktop_config.json   # Sample Claude Desktop configuration (replace local paths)
 ├── pyproject.toml               # Package metadata, dependencies, data-files, and arcgis-pro-mcp entry point
-├── test_server.py               # End-to-end integration test suite (10 tests)
 └── README.md                    # Documentation
 ```
 
@@ -143,14 +156,14 @@ cd ArcGIS_Pro_MCP
 
 ### 2. Verify Installation with the Test Suite
 
-Run the 10-test integration suite (`test_01`–`test_10`) using the ArcGIS Pro Python interpreter:
+Run the full test suite (28 tests across `tests/test_server.py`, `tests/test_bridge_client.py`, and `tests/test_mcp_adapter.py`) using the ArcGIS Pro Python interpreter:
 
 ```powershell
 $env:PYTHONIOENCODING="utf-8"
-& "C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe" test_server.py
+& "C:\Program Files\ArcGIS\Pro\bin\Python\envs\arcgispro-py3\python.exe" -m unittest discover
 ```
 
-The suite verifies server initialization (tools with `ToolAnnotations`, resources, prompts), system info, GDB/geoprocessing workflows, cartography renderers/labels/`.lyrx` round-trips, Pydantic schemas, path/exec guards, `.aprx` lock staging, `MCP_Sync.pyt`, `AI_Live_Sync.pyt`, and raster/extension scope handling, finishing with `Ran 10 tests ... OK`.
+The suite verifies server initialization (39 tools with `ToolAnnotations` / `openWorldHint`, `outputSchema` on 7 read tools, `isError` / traceback stripping, resources, prompts), system info, GDB/geoprocessing workflows, cartography renderers/labels/`.lyrx` round-trips, Pydantic schemas, path/exec guards, explicit `BRIDGE_NOT_RUNNING` handling on locked `.aprx` files, all `BridgeClient` error/auth/routing states, and raster/extension scope handling.
 
 ### 3. Launching the MCP Server
 
@@ -243,7 +256,7 @@ MCP clients discover exact tool signatures, `ToolAnnotations`, resource URIs, an
 | Category | Tools | Notes |
 |---|---|---|
 | **System & Environment** | `get_arcgis_system_info`, `set_arcgis_environment`, `manage_extension` | Reports Pro version/license (`Basic`/`Standard`/`Advanced`); mutates process-global `arcpy.env`; checks out/in extensions. |
-| **Projects, Maps & Basemaps** | `inspect_project`, `list_map_layers`, `get_layer_properties`, `export_map`, `add_layer_to_map`, `set_basemap`, `set_map_spatial_reference` | `export_map` requires a Layout with a `MAPFRAME_ELEMENT` for the target map. Write tools stage `ai_live_action.py` if `.aprx` is locked. |
+| **Projects, Maps & Basemaps** | `inspect_project`, `list_map_layers`, `get_layer_properties`, `export_map`, `add_layer_to_map`, `set_basemap`, `set_map_spatial_reference` | `export_map` requires a Layout with a `MAPFRAME_ELEMENT` for the target map. Routes through the Live Bridge Add-in when connected, or runs headless when Pro is closed. |
 | **Cartography & Labeling** | `set_layer_symbology`, `set_layer_labels`, `apply_symbology_from_layer`, `create_layer_file` | Supports `SimpleRenderer`, `UniqueValueRenderer`, `GraduatedColorsRenderer`, Arcade labels, and `.lyrx` import/export. |
 | **Geoprocessing** | `run_geoprocessing_tool`, `buffer_analysis`, `clip_analysis`, `intersect_analysis`, `spatial_join`, `dissolve_features` | `run_geoprocessing_tool` takes `ToolName_toolbox` (for example `Buffer_analysis`) and keyword arguments. |
 | **Geodatabase & Data Management** | `create_file_gdb`, `create_feature_class`, `list_gdb_contents`, `describe_dataset`, `export_dataset`, `add_field`, `delete_dataset` | `export_dataset` converts between Feature Class, Shapefile, and GeoJSON (`.geojson`/`.json`). `delete_dataset` deletes datasets directly via `arcpy.management.Delete` after existence check. |
@@ -266,20 +279,45 @@ MCP clients discover exact tool signatures, `ToolAnnotations`, resource URIs, an
 
 ---
 
-## Live Synchronization with Open ArcGIS Pro
+## Live Bridge Add-in for Open ArcGIS Pro 3.8
 
-When ArcGIS Pro has a project open, the `.aprx` file holds an exclusive OS file lock.
+When ArcGIS Pro has a project open, the `.aprx` file holds an exclusive OS file lock. The **ArcGIS Pro MCP Live Bridge Add-in** (`addin/ArcGISProMCP.csproj`) executes project, cartography, and `CURRENT` scripting commands directly inside the running ArcGIS Pro 3.8 GUI and returns structured JSON results (`undoable: false`).
 
-### Primary Workflow: `toolbox/AI_Live_Sync.pyt`
+### Build & Deploy Prerequisite
 
-When direct `.aprx` saving fails with `OSError` during `add_layer_to_map`, `set_basemap`, `set_map_spatial_reference`, `set_layer_symbology`, or `set_layer_labels`, the server writes `ai_live_action.py` into the project's directory and returns a message instructing you to run **Run AI Live Task**:
+- **`.NET 10.0 SDK (x64)`** (`addin/ArcGISProMCP.csproj` targets `net10.0-windows`): verify with `dotnet --list-sdks` that a `10.0.x` SDK is installed under `C:\Program Files\dotnet\sdk`.
+- **Build and deploy `.esriAddinX`**:
 
-1. In ArcGIS Pro **Catalog Pane** → right-click **Toolboxes** → **Add Toolbox** → select `toolbox/AI_Live_Sync.pyt`.
-2. Run **Run AI Live Task** (optionally pin it to the **Quick Access Toolbar** for single-click execution).
-3. The tool executes `ai_live_action.py` against `arcpy.mp.ArcGISProject("CURRENT")` and refreshes the active map view and Table of Contents.
+```powershell
+dotnet build addin/ArcGISProMCP.csproj -c Release
+```
 
-See [`toolbox/README_AI_LIVE_SYNC.md`](toolbox/README_AI_LIVE_SYNC.md) for setup details.
+The build packages `ArcGISProMCP.esriAddinX` (including the bundled `Install/Toolbox/ArcGISProMCPBridge.pyt`), registers it via `RegisterAddIn.exe`, and deploys it to `%USERPROFILE%\Documents\ArcGIS\AddIns\ArcGISPro`. You can override the Pro install path with `-p:ArcGISProPath="D:\ArcGIS\Pro\bin\"`.
 
-### Companion / Legacy Toolbox: `toolbox/MCP_Sync.pyt`
+### Using the Live Bridge Dockpane
 
-`set_basemap` and `set_map_spatial_reference` also emit `active_basemap_state.json` (and `Active_Basemap.lyrx` when `export_lyrx=True`) in the project directory. `toolbox/MCP_Sync.pyt` provides `SyncBasemapAndCRS`, `ApplyLyrxToActiveMap`, and `SyncAllFromMCP` for workflows that consume those files directly. See [`toolbox/README_TOOLBOX.md`](toolbox/README_TOOLBOX.md) for parameters and scripted usage.
+1. Open ArcGIS Pro 3.8 and open your `.aprx` project.
+2. On the **Add-In** ribbon tab, click **MCP Live Bridge** to open the Dockpane.
+3. Click **Connect**: the Add-in binds `127.0.0.1:0` (OS-assigned free port), generates a 256-bit bearer token, and atomically writes `%LOCALAPPDATA%\ArcGISProMCP\bridge.json` with user-only ACLs.
+4. **Controls**:
+   - **Connect / Disconnect**: Starts or stops the local listener and cleans up `bridge.json` when owned by the current PID.
+   - **Pause / Resume**: Sets `"state": "paused"` so incoming `/execute` calls fail fast with HTTP `423` (`BRIDGE_PAUSED`).
+   - **Cancel**: Cancels an in-flight command (`499 CANCELLED`) via linked `CancellationTokenSource` + `CancelableProgressorSource`.
+   - **Allow in-process `execute_arcpy_code` (`CURRENT`)**: Explicit opt-in toggle required alongside `ENABLE_ARCPY_EXEC=true` to run scripts targeting `ArcGISProject("CURRENT")` inside the Pro GUI process.
+   - **Live Command Log**: Bounded to 500 entries showing timestamp, tool name, status, duration (`ms`), and `undoable` flag.
+
+### Closed-Pro vs. Live-Bridge Error Semantics
+
+- **Closed Pro**: Standalone tools (`analysis`, `data_management`, `geoprocessing`, `raster`, `system`) and unlocked `.aprx` calls execute directly in headless `arcgispro-py3`.
+- **Explicit Bridge Errors**:
+  - `BRIDGE_NOT_RUNNING`: No live `bridge.json`, dead PID, or `.aprx` locked by Pro without a connected bridge.
+  - `BRIDGE_PAUSED` (HTTP `423`): User paused the bridge in the Dockpane.
+  - `BRIDGE_BUSY` (HTTP `429`): Another command is currently running or draining.
+  - `PROJECT_MISMATCH` (HTTP `409`): Requested `project_path` differs from the active `.aprx` open in ArcGIS Pro.
+  - `UNAUTHORIZED` (HTTP `401`): Missing or invalid bearer token or `Host` header.
+  - `CANCELLED` (HTTP `499`): User cancelled the command in the Dockpane.
+  - `TIMEOUT` (HTTP `504`): Command exceeded `timeout_sec`.
+  - `EXECUTION_ERROR` (HTTP `500` / `403`): Tool/script failure or in-process `execute_arcpy_code` disabled in the Dockpane.
+
+
+
